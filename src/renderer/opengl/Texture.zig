@@ -45,15 +45,37 @@ pub fn init(
     height: usize,
     data: ?[]const u8,
 ) Error!Self {
-    const tex = gl.Texture.create() catch return error.OpenGLFailed;
+    log.info("Texture.init: creating texture {}x{} target={} format={} internal_format={}", .{
+        width, height, @intFromEnum(opts.target), @intFromEnum(opts.format), @intFromEnum(opts.internal_format),
+    });
+
+    const tex = gl.Texture.create() catch |err| {
+        log.err("Texture.init: gl.Texture.create failed: {}", .{err});
+        return error.OpenGLFailed;
+    };
     errdefer tex.destroy();
     {
-        const texbind = tex.bind(opts.target) catch return error.OpenGLFailed;
+        const texbind = tex.bind(opts.target) catch |err| {
+            log.err("Texture.init: tex.bind failed: {}", .{err});
+            return error.OpenGLFailed;
+        };
         defer texbind.unbind();
-        texbind.parameter(.WrapS, @intFromEnum(opts.wrap_s)) catch return error.OpenGLFailed;
-        texbind.parameter(.WrapT, @intFromEnum(opts.wrap_t)) catch return error.OpenGLFailed;
-        texbind.parameter(.MinFilter, @intFromEnum(opts.min_filter)) catch return error.OpenGLFailed;
-        texbind.parameter(.MagFilter, @intFromEnum(opts.mag_filter)) catch return error.OpenGLFailed;
+        texbind.parameter(.WrapS, @intFromEnum(opts.wrap_s)) catch |err| {
+            log.err("Texture.init: parameter WrapS failed: {}", .{err});
+            return error.OpenGLFailed;
+        };
+        texbind.parameter(.WrapT, @intFromEnum(opts.wrap_t)) catch |err| {
+            log.err("Texture.init: parameter WrapT failed: {}", .{err});
+            return error.OpenGLFailed;
+        };
+        texbind.parameter(.MinFilter, @intFromEnum(opts.min_filter)) catch |err| {
+            log.err("Texture.init: parameter MinFilter failed: {}", .{err});
+            return error.OpenGLFailed;
+        };
+        texbind.parameter(.MagFilter, @intFromEnum(opts.mag_filter)) catch |err| {
+            log.err("Texture.init: parameter MagFilter failed: {}", .{err});
+            return error.OpenGLFailed;
+        };
         texbind.image2D(
             0,
             opts.internal_format,
@@ -62,9 +84,13 @@ pub fn init(
             opts.format,
             .UnsignedByte,
             if (data) |d| @ptrCast(d.ptr) else null,
-        ) catch return error.OpenGLFailed;
+        ) catch |err| {
+            log.err("Texture.init: image2D failed: {}", .{err});
+            return error.OpenGLFailed;
+        };
     }
 
+    log.info("Texture.init: success", .{});
     return .{
         .texture = tex,
         .width = width,

@@ -60,6 +60,9 @@ emit_xcframework: bool = false,
 emit_webdata: bool = false,
 emit_unicode_table_gen: bool = false,
 
+/// Android NDK library directory (for cross-compilation)
+android_ndk_lib_dir: ?[]const u8 = null,
+
 /// Environmental properties
 env: std.process.EnvMap,
 
@@ -310,6 +313,13 @@ pub fn init(b: *std.Build, appVersion: []const u8) !Config {
         .ReleaseSafe => false,
         .ReleaseFast, .ReleaseSmall => true,
     };
+
+    // Android NDK library directory for cross-compilation
+    config.android_ndk_lib_dir = b.option(
+        []const u8,
+        "android-ndk-lib-dir",
+        "Android NDK library directory for cross-compilation",
+    );
 
     //---------------------------------------------------------------
     // Artifacts to Emit

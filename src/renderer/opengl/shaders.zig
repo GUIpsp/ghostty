@@ -1,9 +1,17 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const build_config = @import("../../build_config.zig");
 const assert = @import("../../quirks.zig").inlineAssert;
 const math = @import("../../math.zig");
 
 const Pipeline = @import("Pipeline.zig");
+
+/// Platform-specific shader prefix that provides version, precision qualifiers,
+/// and platform-agnostic macros for texture sampling and FragCoord handling.
+const shader_prefix = if (build_config.renderer == .opengles)
+    @embedFile("../shaders/prefix/es.glsl")
+else
+    @embedFile("../shaders/prefix/desktop.glsl");
 
 const log = std.log.scoped(.opengl);
 
@@ -338,14 +346,17 @@ fn initPostPipeline(data: [:0]const u8) !Pipeline {
     });
 }
 
-/// Load shader code from the target path, processing `#include` directives.
+/// Load shader code from the target path, processing `#include` directives
+/// and prepending the platform-specific prefix.
 ///
 /// Comptime only for now, this code is really sloppy and makes a bunch of
 /// assumptions about things being well formed and file names not containing
 /// quote marks. If we ever want to process `#include`s for custom shaders
 /// then we need to write something better than this for it.
 fn loadShaderCode(comptime path: []const u8) [:0]const u8 {
-    return comptime processIncludes(@embedFile(path), std.fs.path.dirname(path).?);
+    const with_includes = comptime processIncludes(@embedFile(path), std.fs.path.dirname(path).?);
+    // Prepend platform-specific prefix (contains version, precision, and macros)
+    return shader_prefix ++ "\n" ++ with_includes;
 }
 
 /// Used by loadShaderCode

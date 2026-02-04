@@ -32,20 +32,43 @@ width: usize,
 height: usize,
 
 pub fn init(opts: Options) !Self {
-    const rbo = try gl.Renderbuffer.create();
-    const bound_rbo = try rbo.bind();
+    log.debug("Target.init: creating target {}x{} internal_format={}", .{
+        opts.width, opts.height, @intFromEnum(opts.internal_format),
+    });
+
+    const rbo = gl.Renderbuffer.create() catch |err| {
+        log.err("Target.init: Renderbuffer.create failed: {}", .{err});
+        return err;
+    };
+    const bound_rbo = rbo.bind() catch |err| {
+        log.err("Target.init: Renderbuffer.bind failed: {}", .{err});
+        return err;
+    };
     defer bound_rbo.unbind();
-    try bound_rbo.storage(
+    bound_rbo.storage(
         opts.internal_format,
         @intCast(opts.width),
         @intCast(opts.height),
-    );
+    ) catch |err| {
+        log.err("Target.init: Renderbuffer.storage failed: {}", .{err});
+        return err;
+    };
 
-    const fbo = try gl.Framebuffer.create();
-    const bound_fbo = try fbo.bind(.framebuffer);
+    const fbo = gl.Framebuffer.create() catch |err| {
+        log.err("Target.init: Framebuffer.create failed: {}", .{err});
+        return err;
+    };
+    const bound_fbo = fbo.bind(.framebuffer) catch |err| {
+        log.err("Target.init: Framebuffer.bind failed: {}", .{err});
+        return err;
+    };
     defer bound_fbo.unbind();
-    try bound_fbo.renderbuffer(.color0, rbo);
+    bound_fbo.renderbuffer(.color0, rbo) catch |err| {
+        log.err("Target.init: Framebuffer.renderbuffer failed: {}", .{err});
+        return err;
+    };
 
+    log.debug("Target.init: success", .{});
     return .{
         .framebuffer = fbo,
         .renderbuffer = rbo,

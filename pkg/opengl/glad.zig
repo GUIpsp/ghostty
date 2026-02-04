@@ -1,7 +1,8 @@
 const std = @import("std");
+const build_config = @import("build_config");
 const c = @import("c.zig").c;
 
-pub const Context = c.GladGLContext;
+pub const Context = if (build_config.use_gles) c.GladGLES2Context else c.GladGLContext;
 
 /// This is the current context. Set this var manually prior to calling
 /// any of this package's functions. I know its nasty to have a global but
@@ -18,21 +19,34 @@ pub fn load(getProcAddress: anytype) !c_int {
 
     const res = switch (@TypeOf(getProcAddress)) {
         // glfw
-        GlfwFn => c.gladLoadGLContext(&context, @ptrCast(getProcAddress)),
+        GlfwFn => if (build_config.use_gles)
+            c.gladLoadGLES2Context(&context, @ptrCast(getProcAddress))
+        else
+            c.gladLoadGLContext(&context, @ptrCast(getProcAddress)),
 
         // null proc address means that we are just loading the globally
         // pointed gl functions
-        @TypeOf(null) => c.gladLoaderLoadGLContext(&context),
+        @TypeOf(null) => if (build_config.use_gles)
+            c.gladLoaderLoadGLES2Context(&context)
+        else
+            c.gladLoaderLoadGLContext(&context),
 
         // try as-is. If this introduces a compiler error, then add a new case.
-        else => c.gladLoadGLContext(&context, @ptrCast(getProcAddress)),
+        else => if (build_config.use_gles)
+            c.gladLoadGLES2Context(&context, @ptrCast(getProcAddress))
+        else
+            c.gladLoadGLContext(&context, @ptrCast(getProcAddress)),
     };
     if (res == 0) return error.GLInitFailed;
     return res;
 }
 
 pub fn unload() void {
-    c.gladLoaderUnloadGLContext(&context);
+    if (build_config.use_gles) {
+        c.gladLoaderUnloadGLES2Context(&context);
+    } else {
+        c.gladLoaderUnloadGLContext(&context);
+    }
     context = undefined;
 }
 

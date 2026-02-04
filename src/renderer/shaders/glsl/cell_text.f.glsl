@@ -1,7 +1,7 @@
 #include "common.glsl"
 
-layout(binding = 0) uniform sampler2DRect atlas_grayscale;
-layout(binding = 1) uniform sampler2DRect atlas_color;
+layout(binding = 0) uniform ATLAS_SAMPLER atlas_grayscale;
+layout(binding = 1) uniform ATLAS_SAMPLER atlas_color;
 
 in CellTextVertexOut {
     flat uint atlas;
@@ -18,8 +18,8 @@ const uint ATLAS_COLOR = 1u;
 layout(location = 0) out vec4 out_FragColor;
 
 void main() {
-    bool use_linear_blending = (bools & USE_LINEAR_BLENDING) != 0;
-    bool use_linear_correction = (bools & USE_LINEAR_CORRECTION) != 0;
+    bool use_linear_blending = (bools & USE_LINEAR_BLENDING) != 0u;
+    bool use_linear_correction = (bools & USE_LINEAR_CORRECTION) != 0u;
 
     switch (in_data.atlas) {
         default:
@@ -40,7 +40,9 @@ void main() {
             }
 
             // Fetch our alpha mask for this pixel.
-            float a = texture(atlas_grayscale, in_data.tex_coord).r;
+            // SAMPLE_ATLAS handles coordinate normalization differences between
+            // desktop (pixel coords with sampler2DRect) and ES (normalized with sampler2D).
+            float a = SAMPLE_ATLAS(atlas_grayscale, in_data.tex_coord, vec2(textureSize(atlas_grayscale, 0))).r;
 
             // Linear blending weight correction corrects the alpha value to
             // produce blending results which match gamma-incorrect blending.
@@ -79,7 +81,8 @@ void main() {
         {
             // For now, we assume that color glyphs
             // are already premultiplied linear colors.
-            vec4 color = texture(atlas_color, in_data.tex_coord);
+            // SAMPLE_ATLAS handles coordinate normalization differences between platforms.
+            vec4 color = SAMPLE_ATLAS(atlas_color, in_data.tex_coord, vec2(textureSize(atlas_color, 0)));
 
             // If we are doing linear blending, we can return this right away.
             if (use_linear_blending) {

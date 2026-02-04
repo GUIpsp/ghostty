@@ -375,6 +375,16 @@ pub fn add(
     // libcpp is required for various dependencies
     step.linkLibCpp();
 
+    // Android requires liblog for __android_log_print, and EGL/GLES for OpenGL
+    if (step.rootModuleTarget().abi == .android) {
+        if (self.config.android_ndk_lib_dir) |ndk_lib_dir| {
+            step.addLibraryPath(.{ .cwd_relative = ndk_lib_dir });
+            step.linkSystemLibrary("log");
+            step.linkSystemLibrary("EGL");
+            step.linkSystemLibrary("GLESv2");
+        }
+    }
+
     // We always require the system SDK so that our system headers are available.
     // This makes things like `os/log.h` available for cross-compiling.
     if (step.rootModuleTarget().os.tag.isDarwin()) {
@@ -388,7 +398,9 @@ pub fn add(
     }
 
     // Other dependencies, mostly pure Zig
-    if (b.lazyDependency("opengl", .{})) |dep| {
+    if (b.lazyDependency("opengl", .{
+        .gles = self.config.renderer == .opengles,
+    })) |dep| {
         step.root_module.addImport("opengl", dep.module("opengl"));
     }
     if (b.lazyDependency("vaxis", .{})) |dep| {
@@ -526,14 +538,29 @@ pub fn add(
         }
     }
 
+    // Compile GLAD for OpenGL/OpenGL ES renderers
+    if (self.config.renderer == .opengl or self.config.renderer == .opengles) {
+        if (self.config.renderer == .opengles) {
+            step.addIncludePath(b.path("vendor/glad-gles/include/"));
+            step.addCSourceFile(.{
+                .file = b.path("vendor/glad-gles/src/gles2.c"),
+                .flags = &.{},
+            });
+            step.addCSourceFile(.{
+                .file = b.path("vendor/glad-gles/src/egl.c"),
+                .flags = &.{},
+            });
+        } else {
+            step.addIncludePath(b.path("vendor/glad/include/"));
+            step.addCSourceFile(.{
+                .file = b.path("vendor/glad/src/gl.c"),
+                .flags = &.{},
+            });
+        }
+    }
+
     // If we're building an exe then we have additional dependencies.
     if (step.kind != .lib) {
-        // We always statically compile glad
-        step.addIncludePath(b.path("vendor/glad/include/"));
-        step.addCSourceFile(.{
-            .file = b.path("vendor/glad/src/gl.c"),
-            .flags = &.{},
-        });
 
         // When we're targeting flatpak we ALWAYS link GTK so we
         // get access to glib for dbus.

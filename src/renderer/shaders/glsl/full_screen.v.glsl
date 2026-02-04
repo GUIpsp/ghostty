@@ -1,4 +1,4 @@
-#version 330 core
+// Version and precision qualifiers are provided by the platform-specific prefix.
 
 void main() {
   vec4 position;

@@ -1,7 +1,8 @@
-#version 430 core
-
 // These are common definitions to be shared across shaders, the first
 // line of any shader that needs these should be `#include "common.glsl"`.
+//
+// Note: The #version directive and precision qualifiers are provided by
+// the platform-specific prefix files (prefix/desktop.glsl or prefix/es.glsl).
 //
 // Included in this file are:
 // - The interface block for the global uniforms.
@@ -152,5 +153,28 @@ vec4 load_color(
 
     return color;
 }
+
+//----------------------------------------------------------------------------//
+// Fragment Coordinate Helper
+//----------------------------------------------------------------------------//
+// Returns the fragment coordinate with proper Y-axis orientation.
+// On desktop OpenGL with layout(origin_upper_left), gl_FragCoord already has +Y = down.
+// On OpenGL ES, we need to flip Y manually since layout qualifiers aren't supported.
+// Note: Only compiled when NEEDS_FRAG_COORD is defined, since gl_FragCoord only
+// exists in fragment shaders and some drivers validate unused code.
+#ifdef NEEDS_FRAG_COORD
+// On desktop, redeclare gl_FragCoord with origin_upper_left so +Y = down.
+// This must appear before any use of gl_FragCoord.
+#ifdef PLATFORM_DESKTOP
+layout(origin_upper_left) in vec4 gl_FragCoord;
+#endif
+vec2 getFragCoord() {
+#ifdef PLATFORM_ES
+    return vec2(gl_FragCoord.x, screen_size.y - gl_FragCoord.y);
+#else
+    return gl_FragCoord.xy;
+#endif
+}
+#endif // NEEDS_FRAG_COORD
 
 //----------------------------------------------------------------------------//

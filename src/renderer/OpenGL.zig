@@ -4,6 +4,7 @@ pub const OpenGL = @This();
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const builtin = @import("builtin");
+const build_config = @import("../build_config.zig");
 const gl = @import("opengl");
 const shadertoy = @import("shadertoy.zig");
 const apprt = @import("../apprt.zig");
@@ -22,8 +23,9 @@ pub const Buffer = bufferpkg.Buffer;
 pub const Sampler = @import("opengl/Sampler.zig");
 pub const Texture = @import("opengl/Texture.zig");
 pub const shaders = @import("opengl/shaders.zig");
+const backend_config = @import("opengl/config.zig");
 
-pub const custom_shader_target: shadertoy.Target = .glsl;
+pub const custom_shader_target: shadertoy.Target = if (build_config.renderer == .opengles) .gles else .glsl;
 // The fragCoord for OpenGL shaders is +Y = up.
 pub const custom_shader_y_is_down = false;
 
@@ -33,9 +35,11 @@ pub const swap_chain_count = 1;
 
 const log = std.log.scoped(.opengl);
 
-/// We require at least OpenGL 4.3
-pub const MIN_VERSION_MAJOR = 4;
-pub const MIN_VERSION_MINOR = 3;
+/// OpenGL ES 3.1 for opengles backend, OpenGL 4.3 for desktop
+/// Note: ES 3.1 is required for shader storage buffer objects (SSBOs)
+/// used in the cell rendering shaders.
+pub const MIN_VERSION_MAJOR = backend_config.active.min_version_major;
+pub const MIN_VERSION_MINOR = backend_config.active.min_version_minor;
 
 alloc: std.mem.Allocator,
 
@@ -148,14 +152,20 @@ fn prepareContext(getProcAddress: anytype) !void {
         return error.OpenGLOutdated;
     }
 
-    // Enable debug output for the context.
-    try gl.enable(gl.c.GL_DEBUG_OUTPUT);
+    // Debug output and SRGB framebuffer are not available in OpenGL ES 3.1
+    // (they require GLES 3.2 or extensions)
+    if (backend_config.active.supports_debug_output) {
+        // Enable debug output for the context.
+        try gl.enable(gl.c.GL_DEBUG_OUTPUT);
 
-    // Register our debug message callback with the OpenGL context.
-    gl.glad.context.DebugMessageCallback.?(glDebugMessageCallback, null);
+        // Register our debug message callback with the OpenGL context.
+        gl.glad.context.DebugMessageCallback.?(glDebugMessageCallback, null);
+    }
 
-    // Enable SRGB framebuffer for linear blending support.
-    try gl.enable(gl.c.GL_FRAMEBUFFER_SRGB);
+    if (backend_config.active.supports_srgb_framebuffer) {
+        // Enable SRGB framebuffer for linear blending support.
+        try gl.enable(gl.c.GL_FRAMEBUFFER_SRGB);
+    }
 }
 
 /// This is called early right after surface creation.
@@ -169,11 +179,14 @@ pub fn surfaceInit(surface: *apprt.Surface) !void {
         apprt.gtk,
         => try prepareContext(null),
 
-        apprt.embedded => {
-            // TODO(mitchellh): this does nothing today to allow libghostty
-            // to compile for OpenGL targets but libghostty is strictly
-            // broken for rendering on this platforms.
-        },
+        // Embedded runtime (includes Android) - load GL functions globally.
+        // On Android, the GL context is already set up by GLSurfaceView.
+        // We use eglGetProcAddress to load GL functions since dlopen doesn't
+        // work for system libraries on Android due to linker namespace restrictions.
+        apprt.embedded => if (comptime builtin.abi == .android)
+            try prepareContext(&gl.c.eglGetProcAddress)
+        else
+            try prepareContext(null),
     }
 
     // These are very noisy so this is commented, but easy to uncomment
@@ -303,9 +316,14 @@ pub fn present(self: *OpenGL, target: Target) !void {
     // values may be linearized as they're copied, but even though the draw
     // framebuffer has a linear internal format, the values in it should be
     // sRGB, not linear!
-    try gl.disable(gl.c.GL_FRAMEBUFFER_SRGB);
-    defer gl.enable(gl.c.GL_FRAMEBUFFER_SRGB) catch |err| {
-        log.err("Error re-enabling GL_FRAMEBUFFER_SRGB, err={}", .{err});
+    // Note: GL_FRAMEBUFFER_SRGB is not available in OpenGL ES.
+    if (backend_config.active.supports_srgb_framebuffer) {
+        try gl.disable(gl.c.GL_FRAMEBUFFER_SRGB);
+    }
+    defer if (backend_config.active.supports_srgb_framebuffer) {
+        gl.enable(gl.c.GL_FRAMEBUFFER_SRGB) catch |err| {
+            log.err("Error re-enabling GL_FRAMEBUFFER_SRGB, err={}", .{err});
+        };
     };
 
     // Bind the target for reading.
@@ -427,7 +445,14 @@ pub fn initAtlasTexture(
     const format: gl.Texture.Format, const internal_format: gl.Texture.InternalFormat =
         switch (atlas.format) {
             .grayscale => .{ .red, .red },
-            .bgra => .{ .bgra, .srgba },
+            // On OpenGL ES with EXT_texture_format_BGRA8888, when using GL_BGRA_EXT as
+            // the external format, the internal format must also be GL_BGRA_EXT (not a
+            // sized format like GL_RGBA8). We lose sRGB decoding on color glyphs, but
+            // this is acceptable for emoji and other color content.
+            .bgra => if (build_config.renderer == .opengles)
+                .{ .bgra, @enumFromInt(0x80E1) } // GL_BGRA_EXT as internal format
+            else
+                .{ .bgra, .srgba },
             else => @panic("unsupported atlas format for OpenGL texture"),
         };
 
@@ -435,7 +460,8 @@ pub fn initAtlasTexture(
         .{
             .format = format,
             .internal_format = internal_format,
-            .target = .Rectangle,
+            // OpenGL ES doesn't support GL_TEXTURE_RECTANGLE, use 2D instead.
+            .target = backend_config.active.texture_target,
             .min_filter = .nearest,
             .mag_filter = .nearest,
             .wrap_s = .clamp_to_edge,

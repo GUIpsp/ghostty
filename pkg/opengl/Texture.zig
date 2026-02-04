@@ -1,6 +1,7 @@
 const Texture = @This();
 
 const std = @import("std");
+const build_config = @import("build_config");
 const c = @import("c.zig").c;
 const errors = @import("errors.zig");
 const glad = @import("glad.zig");
@@ -32,17 +33,19 @@ pub fn destroy(v: Texture) void {
 }
 
 /// Enum for possible texture binding targets.
+/// Note: Some targets are not available in OpenGL ES - they use the desktop GL values as placeholders.
 pub const Target = enum(c_uint) {
-    @"1D" = c.GL_TEXTURE_1D,
+    // Desktop-only targets use desktop GL values even in GLES (they won't work but won't conflict)
+    @"1D" = if (build_config.use_gles) 0x0DE0 else c.GL_TEXTURE_1D, // 0x0DE0 = GL_TEXTURE_1D
     @"2D" = c.GL_TEXTURE_2D,
     @"3D" = c.GL_TEXTURE_3D,
-    @"1DArray" = c.GL_TEXTURE_1D_ARRAY,
+    @"1DArray" = if (build_config.use_gles) 0x8C18 else c.GL_TEXTURE_1D_ARRAY, // 0x8C18 = GL_TEXTURE_1D_ARRAY
     @"2DArray" = c.GL_TEXTURE_2D_ARRAY,
-    Rectangle = c.GL_TEXTURE_RECTANGLE,
+    Rectangle = if (build_config.use_gles) 0x84F5 else c.GL_TEXTURE_RECTANGLE, // 0x84F5 = GL_TEXTURE_RECTANGLE
     CubeMap = c.GL_TEXTURE_CUBE_MAP,
-    Buffer = c.GL_TEXTURE_BUFFER,
+    Buffer = if (build_config.use_gles) 0x8C2A else c.GL_TEXTURE_BUFFER, // 0x8C2A = GL_TEXTURE_BUFFER
     @"2DMultisample" = c.GL_TEXTURE_2D_MULTISAMPLE,
-    @"2DMultisampleArray" = c.GL_TEXTURE_2D_MULTISAMPLE_ARRAY,
+    @"2DMultisampleArray" = if (build_config.use_gles) 0x9102 else c.GL_TEXTURE_2D_MULTISAMPLE_ARRAY, // 0x9102 = GL_TEXTURE_2D_MULTISAMPLE_ARRAY
 };
 
 /// Enum for possible texture parameters.
@@ -50,7 +53,8 @@ pub const Parameter = enum(c_uint) {
     BaseLevel = c.GL_TEXTURE_BASE_LEVEL,
     CompareFunc = c.GL_TEXTURE_COMPARE_FUNC,
     CompareMode = c.GL_TEXTURE_COMPARE_MODE,
-    LodBias = c.GL_TEXTURE_LOD_BIAS,
+    // GL_TEXTURE_LOD_BIAS doesn't exist in GLES, use desktop GL value as placeholder
+    LodBias = if (build_config.use_gles) 0x8501 else c.GL_TEXTURE_LOD_BIAS, // 0x8501 = GL_TEXTURE_LOD_BIAS
     MinFilter = c.GL_TEXTURE_MIN_FILTER,
     MagFilter = c.GL_TEXTURE_MAG_FILTER,
     MinLod = c.GL_TEXTURE_MIN_LOD,
@@ -67,15 +71,18 @@ pub const Parameter = enum(c_uint) {
 
 /// Internal format enum for texture images.
 pub const InternalFormat = enum(c_int) {
-    red = c.GL_RED,
+    // OpenGL ES requires sized internal formats for glTexImage2D.
+    // GL_RED is not a valid internal format in GLES - use GL_R8 instead.
+    red = if (build_config.use_gles) 0x8229 else c.GL_RED, // 0x8229 = GL_R8
     rgb = c.GL_RGB8,
     rgba = c.GL_RGBA8,
 
     srgb = c.GL_SRGB8,
     srgba = c.GL_SRGB8_ALPHA8,
 
-    rgba_compressed = c.GL_COMPRESSED_RGBA_BPTC_UNORM,
-    srgba_compressed = c.GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM,
+    // BPTC compression is not available in GLES, use desktop GL values as placeholders
+    rgba_compressed = if (build_config.use_gles) 0x8E8C else c.GL_COMPRESSED_RGBA_BPTC_UNORM, // 0x8E8C
+    srgba_compressed = if (build_config.use_gles) 0x8E8D else c.GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM, // 0x8E8D
 
     // There are so many more that I haven't filled in.
     _,
@@ -86,7 +93,9 @@ pub const Format = enum(c_uint) {
     red = c.GL_RED,
     rgb = c.GL_RGB,
     rgba = c.GL_RGBA,
-    bgra = c.GL_BGRA,
+    // GL_BGRA doesn't exist in core OpenGL ES, but GL_BGRA_EXT (0x80E1)
+    // is widely available via GL_EXT_texture_format_BGRA8888
+    bgra = if (build_config.use_gles) 0x80E1 else c.GL_BGRA,
 
     // There are so many more that I haven't filled in.
     _,
@@ -111,7 +120,8 @@ pub const MagFilter = enum(c_int) {
 /// Texture coordinate wrapping mode.
 pub const Wrap = enum(c_int) {
     clamp_to_edge = c.GL_CLAMP_TO_EDGE,
-    clamp_to_border = c.GL_CLAMP_TO_BORDER,
+    // GL_CLAMP_TO_BORDER is GLES 3.2+, use desktop value as placeholder
+    clamp_to_border = if (build_config.use_gles) 0x812D else c.GL_CLAMP_TO_BORDER, // 0x812D = GL_CLAMP_TO_BORDER
     mirrored_repeat = c.GL_MIRRORED_REPEAT,
     repeat = c.GL_REPEAT,
 };
